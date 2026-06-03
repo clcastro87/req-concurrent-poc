@@ -1,0 +1,17 @@
+{
+    "name": "req-concurrent-poc/poc",
+    "description": "Benchmark concurrent requests in PHP",
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    },
+    "require": {
+        "php": ">=8.1",
+        "react/http": "^1.9",
+        "amphp/http-client": "^5.0"
+    },
+    "require-dev": {
+        "phpbench/phpbench": "^1.2"
+    }
+}
