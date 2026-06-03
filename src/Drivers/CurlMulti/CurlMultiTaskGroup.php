@@ -111,7 +111,6 @@ class CurlMultiTaskGroup implements TaskGroup
             }
 
             curl_multi_remove_handle($mh, $ch);
-            curl_close($ch);
         }
 
         curl_multi_close($mh);

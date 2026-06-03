@@ -8,6 +8,7 @@ use App\Drivers\CurlMulti\CurlMultiRequestFactory;
 use App\Drivers\OptimizedCurlMulti\OptimizedCurlMultiRequestFactory;
 use App\Drivers\ReactPhp\ReactPhpRequestFactory;
 use App\Drivers\AmpPhp\AmpPhpRequestFactory;
+use App\Drivers\Php85CurlMulti\Php85CurlMultiRequestFactory;
 
 /**
  * @BeforeMethods({"init"})
@@ -49,6 +50,12 @@ class ParallelRequestBench
     public function benchAmpPhp(): void
     {
         $factory = new AmpPhpRequestFactory();
+        $this->runBenchmark($factory);
+    }
+
+    public function benchPhp85CurlMulti(): void
+    {
+        $factory = new Php85CurlMultiRequestFactory();
         $this->runBenchmark($factory);
     }
 

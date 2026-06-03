@@ -8,6 +8,7 @@ use App\Drivers\CurlMulti\CurlMultiRequestFactory;
 use App\Drivers\OptimizedCurlMulti\OptimizedCurlMultiRequestFactory;
 use App\Drivers\ReactPhp\ReactPhpRequestFactory;
 use App\Drivers\AmpPhp\AmpPhpRequestFactory;
+use App\Drivers\Php85CurlMulti\Php85CurlMultiRequestFactory;
 
 // Parse CLI options
 $options = getopt('', ['driver:', 'server:']);
@@ -43,6 +44,7 @@ if ($driverOption === null) {
         'optimized_curl_multi' => 'Curl Multi (Optimized Select Loop)',
         'reactphp' => 'ReactPHP Http Client',
         'ampphp' => 'AmpPHP Http Client',
+        'php85_curl_multi' => 'PHP 8.5 Curl Multi (get_handles + persistent share)',
     ];
 
     $results = [];
@@ -135,6 +137,9 @@ switch ($driverOption) {
         break;
     case 'ampphp':
         $factory = new AmpPhpRequestFactory();
+        break;
+    case 'php85_curl_multi':
+        $factory = new Php85CurlMultiRequestFactory();
         break;
     default:
         fwrite(STDERR, "Unknown driver: {$driverOption}\n");

@@ -20,7 +20,6 @@ Evaluate the possibility to use as webserver to send request a basic go applicat
 - curl multi exec from php
 - reactphp/http
 - amphp/http-client
-- swoole/http-client
 - php-curl with curl_multi_select with a more optimized manual loop
 
 ## Goal
