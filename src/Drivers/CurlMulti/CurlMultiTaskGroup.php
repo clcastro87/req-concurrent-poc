@@ -76,7 +76,7 @@ class CurlMultiTaskGroup implements TaskGroup
             $status = curl_multi_exec($mh, $active);
             if ($active) {
                 // Non-optimized sleep
-                usleep(100);
+                usleep(500);
             }
         } while ($active && $status === CURLM_OK);
 
