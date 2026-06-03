@@ -77,7 +77,7 @@ class OptimizedCurlMultiTaskGroup implements TaskGroup
             if ($active) {
                 // Wait for activity on any curl-connection, blocking temporarily.
                 if (curl_multi_select($mh) === -1) {
-                    usleep(100);
+                    usleep(10);
                 }
             }
         } while ($active && $status === CURLM_OK);
