@@ -11,9 +11,11 @@ use App\Drivers\AmpPhp\AmpPhpRequestFactory;
 use App\Drivers\Php85CurlMulti\Php85CurlMultiRequestFactory;
 
 // Parse CLI options
-$options = getopt('', ['driver:', 'server:']);
+$options = getopt('', ['driver:', 'server:', 'requests:', 'concurrency:']);
 $driverOption = $options['driver'] ?? null;
 $serverOption = $options['server'] ?? 'go';
+$totalRequests = (int)($options['requests'] ?? 1000);
+$concurrency = (int)($options['concurrency'] ?? 20);
 
 // Auto-detect environment (Docker vs Local)
 $inDocker = file_exists('/.dockerenv');
@@ -36,16 +38,13 @@ $fakeDomains = [
     'php' => ['api1.local', 'api2.local', 'api3.local', 'api4.local', 'api5.local'],
 ];
 
-// Delays in milliseconds as specified in README
-$delays = [10, 100, 200, 300, 400, 500, 600, 700, 800, 900];
-
 // Spawning driver sub-processes for isolated measurements
 if ($driverOption === null) {
     echo "\n\033[1;36m============================================================\033[0m\n";
     echo "\033[1;36m       PHP Concurrent Request Benchmarking POC CLI\033[0m\n";
     echo "\033[1;36m============================================================\033[0m\n";
     echo "Target Server: \033[1;33m" . strtoupper($serverOption) . " Server\033[0m ({$baseUrl})\n";
-    echo "Requests Count: \033[1;32m" . count($delays) . " requests\033[0m with delays (10ms to 900ms)\n";
+    echo "Requests: \033[1;32m{$totalRequests}\033[0m | Concurrency: \033[1;32m{$concurrency}\033[0m | Delays: 10ms-90ms (random)\n";
     echo "Fake Domains: \033[1;32m" . implode(', ', $fakeDomains[$serverOption]) . "\033[0m\n";
     echo "------------------------------------------------------------\n";
     echo "Running benchmarks in isolated child processes...\n\n";
@@ -65,6 +64,7 @@ if ($driverOption === null) {
             $results[$driverKey] = [
                 'name' => $driverName,
                 'time_ms' => 'N/A',
+                'throughput' => 'N/A',
                 'memory_kb' => 'N/A',
                 'peak_kb' => 'N/A',
                 'success' => 'N/A',
@@ -75,7 +75,7 @@ if ($driverOption === null) {
         echo "Executing {$driverName}... ";
         
         // Build and run command
-        $cmd = PHP_BINARY . " " . escapeshellarg(__FILE__) . " --driver=" . escapeshellarg($driverKey) . " --server=" . escapeshellarg($serverOption);
+        $cmd = PHP_BINARY . " " . escapeshellarg(__FILE__) . " --driver=" . escapeshellarg($driverKey) . " --server=" . escapeshellarg($serverOption) . " --requests=" . $totalRequests . " --concurrency=" . $concurrency;
         $output = [];
         $returnCode = 0;
         
@@ -86,48 +86,54 @@ if ($driverOption === null) {
 
         if ($returnCode === 0 && $data !== null) {
             echo "\033[0;32mOK\033[0m\n";
+            $totalTimeSec = $data['time_ms'] / 1000;
+            $throughput = $totalTimeSec > 0 ? number_format(($data['total_requests'] ?? $totalRequests) / $totalTimeSec, 1) : 'N/A';
             $results[$driverKey] = [
                 'name' => $driverName,
                 'time_ms' => number_format($data['time_ms'], 2) . ' ms',
+                'throughput' => $throughput . ' req/s',
                 'memory_kb' => number_format($data['memory_bytes'] / 1024, 2) . ' KB',
                 'peak_kb' => number_format($data['peak_memory_bytes'] / 1024, 2) . ' KB',
-                'success' => $data['success_count'] . '/' . count($delays),
+                'success' => $data['success_count'] . '/' . ($data['total_requests'] ?? $totalRequests),
             ];
         } else {
             echo "\033[0;31mFAILED\033[0m\n";
             $results[$driverKey] = [
                 'name' => $driverName,
                 'time_ms' => 'ERR',
+                'throughput' => 'ERR',
                 'memory_kb' => 'ERR',
                 'peak_kb' => 'ERR',
-                'success' => '0/' . count($delays),
+                'success' => '0/' . $totalRequests,
             ];
         }
     }
 
     // Print table
-    echo "\n\033[1;32m+------------------------------------+----------------+----------------+----------------+---------+\033[0m\n";
+    echo "\n\033[1;32m+------------------------------------+----------------+-------------+----------------+----------------+---------+\033[0m\n";
     echo sprintf(
-        "\033[1;32m| %-34s | %-14s | %-14s | %-14s | %-7s |\033[0m\n",
+        "\033[1;32m| %-34s | %-14s | %-11s | %-14s | %-14s | %-7s |\033[0m\n",
         'Approach',
         'Time Elapsed',
+        'Throughput',
         'Memory Used',
         'Peak Memory',
         'Success'
     );
-    echo "\033[1;32m+------------------------------------+----------------+----------------+----------------+---------+\033[0m\n";
+    echo "\033[1;32m+------------------------------------+----------------+-------------+----------------+----------------+---------+\033[0m\n";
 
     foreach ($results as $res) {
         echo sprintf(
-            "| %-34s | %14s | %14s | %14s | %7s |\n",
+            "| %-34s | %14s | %11s | %14s | %14s | %7s |\n",
             $res['name'],
             $res['time_ms'],
+            $res['throughput'],
             $res['memory_kb'],
             $res['peak_kb'],
             $res['success']
         );
     }
-    echo "\033[1;32m+------------------------------------+----------------+----------------+----------------+---------+\033[0m\n\n";
+    echo "\033[1;32m+------------------------------------+----------------+-------------+----------------+----------------+---------+\033[0m\n\n";
 
     echo "\033[1;33mNote:\033[0m Memory Used is the change in memory during driver execution. Peak Memory is the total memory PHP requested.\n";
     exit(0);
@@ -157,9 +163,11 @@ switch ($driverOption) {
         exit(1);
 }
 
-// Build task group
-$group = $factory->create();
-foreach ($delays as $delay) {
+// Generate all tasks
+$delayPool = range(10, 90, 10);
+$allTasks = [];
+for ($i = 0; $i < $totalRequests; $i++) {
+    $delay = $delayPool[array_rand($delayPool)];
     if ($inDocker) {
         $domainPool = $fakeDomains[$serverOption];
         $domain = $domainPool[array_rand($domainPool)];
@@ -168,20 +176,27 @@ foreach ($delays as $delay) {
         $url = "http://{$targetHost}:{$port}/?delay=" . $delay;
     }
     $config = new SimpleRequestConfig($url);
-    $group->add(new SimpleTask($config));
+    $allTasks[] = new SimpleTask($config);
 }
 
-// Measure time and memory
+// Execute in batches (concurrency control)
 gc_collect_cycles();
 $startMemory = memory_get_usage();
 $startTime = microtime(true);
 
-$tasks = [];
-try {
-    $tasks = $group->execute(5000); // 5s timeout
-} catch (\Throwable $e) {
-    fwrite(STDERR, "Execution failed: " . $e->getMessage() . "\n");
-    exit(1);
+$completedTasks = [];
+$batches = array_chunk($allTasks, $concurrency);
+foreach ($batches as $batch) {
+    $group = $factory->create();
+    foreach ($batch as $task) {
+        $group->add($task);
+    }
+    try {
+        $completed = $group->execute(5000);
+        $completedTasks = array_merge($completedTasks, $completed);
+    } catch (\Throwable $e) {
+        fwrite(STDERR, "Batch execution failed: " . $e->getMessage() . "\n");
+    }
 }
 
 $endTime = microtime(true);
@@ -190,7 +205,7 @@ $elapsedTime = ($endTime - $startTime) * 1000;
 $memoryUsed = memory_get_usage() - $startMemory;
 
 $successCount = 0;
-foreach ($tasks as $task) {
+foreach ($completedTasks as $task) {
     if ($task->isSuccessful()) {
         $successCount++;
     }
@@ -201,6 +216,7 @@ echo json_encode([
     'memory_bytes' => $memoryUsed,
     'peak_memory_bytes' => $peakMemory,
     'success_count' => $successCount,
+    'total_requests' => $totalRequests,
 ]);
 
 exit(0);

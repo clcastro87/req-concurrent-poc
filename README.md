@@ -30,26 +30,26 @@ The current issue we currently face is the lack of a good http client for php to
 
 ## Results
 
-The benchmark was executed against a Go-based `fasthttp` delay server simulating concurrent requests with delays from 10ms to 900ms. Each request targets a fake domain (`api1-5.test`) resolved via `/etc/hosts` to the Go server container, simulating a real-world multi-API scenario. Below are the metrics recorded using isolated sub-process execution (Docker, PHP 8.5):
+The benchmark was executed against a Go-based `fasthttp` delay server simulating 1000 concurrent requests (concurrency 20, random delays 10-90ms). Each request targets a fake domain (`api1-5.test`) resolved via `/etc/hosts` to the Go server container, simulating a real-world multi-API scenario. Below are the metrics recorded using isolated sub-process execution (Docker, PHP 8.5):
 
-| Approach | Execution Time | Memory Used | Peak Memory | Success |
-|---|---|---|---|---|
-| **Curl Multi (Standard Loop)** | 904.84 ms | 12.42 KB | 1,411.36 KB | 10/10 |
-| **Curl Multi (Optimized Select)** | 904.16 ms | 12.42 KB | 1,411.37 KB | 10/10 |
-| **ReactPHP Http Client** | 937.66 ms | 1,529.63 KB | 3,482.38 KB | 10/10 |
-| **AmpPHP Http Client** | 958.19 ms | 3,098.88 KB | 5,710.16 KB | 10/10 |
-| **PHP 8.5 Curl Multi (get_handles + persistent share)** | 904.93 ms | 12.42 KB | 1,411.37 KB | 10/10 |
+| Approach | Execution Time | Throughput | Memory Used | Peak Memory | Success |
+|---|---|---|---|---|---|
+| **Curl Multi (Standard Loop)** | 4,775.62 ms | 209.4 req/s | 997.93 KB | 2,544.26 KB | 1000/1000 |
+| **Curl Multi (Optimized Select)** | 4,764.19 ms | 209.9 req/s | 998.71 KB | 2,545.15 KB | 1000/1000 |
+| **ReactPHP Http Client** | 5,196.73 ms | 192.4 req/s | 2,543.10 KB | 5,953.88 KB | 1000/1000 |
+| **AmpPHP Http Client** | 5,213.32 ms | 191.8 req/s | 4,256.02 KB | 8,439.59 KB | 1000/1000 |
+| **PHP 8.5 Curl Multi (get_handles + persistent share)** | 4,567.65 ms | 218.9 req/s | 999.66 KB | 2,546.31 KB | 1000/1000 |
 
 ### Key Takeaways
 
 1. **Concurrency Validation**:
-   All 5 approaches successfully executed requests in parallel. The total execution time is bounded by the maximum delay (900ms) rather than the sum of all delays (4.51 seconds).
+   All 5 approaches successfully executed 1000 requests in parallel batches. The total execution time is bounded by the batch max delay (~90ms × 50 batches ≈ 4.5s).
    
 2. **Memory Footprint**:
-   - Native `curl_multi` drivers are the most memory-efficient (~1.41 MB peak, ~12 KB delta).
-   - **PHP 8.5 Curl Multi** matches curl_multi exactly in memory usage while providing a cleaner API (`curl_multi_get_handles`) and cross-request connection reuse via `curl_share_init_persistent()`.
-   - **ReactPHP** has moderate overhead (~3.48 MB peak, ~1.53 MB delta).
-   - **AmpPHP** consumes the most memory (~5.71 MB peak, ~3.10 MB delta) due to PHP Fiber call-stacks and Revolt event-loop orchestration.
+   - Native `curl_multi` drivers are the most memory-efficient (~2.54 MB peak, ~998 KB delta).
+   - **PHP 8.5 Curl Multi** matches curl_multi in memory usage while providing higher throughput via `curl_share_init_persistent()` connection reuse across fake domains.
+   - **ReactPHP** has moderate overhead (~5.95 MB peak, ~2.54 MB delta).
+   - **AmpPHP** consumes the most memory (~8.44 MB peak, ~4.26 MB delta) due to PHP Fiber call-stacks and Revolt event-loop orchestration.
 
 3. **CPU Efficiency**:
    - The **Standard Curl Multi** loop uses busy-waiting (`usleep`), which spins the CPU while waiting for IO.
@@ -57,7 +57,7 @@ The benchmark was executed against a Go-based `fasthttp` delay server simulating
    - Both **ReactPHP** and **AmpPHP** are highly CPU-efficient, utilizing non-blocking socket streams registered to their respective event loops.
 
 ### Recommendation
-- **For simple/isolated tasks**: **Curl Multi (Optimized)** or **PHP 8.5 Curl Multi** — zero dependencies, minimal memory, and identical performance. The PHP 8.5 variant adds cleaner handle management and cross-request connection reuse.
+- **For simple/isolated tasks**: **Curl Multi (Optimized)** or **PHP 8.5 Curl Multi** — zero dependencies, minimal memory. The PHP 8.5 variant adds cleaner handle management and cross-request connection reuse.
 - **For rich application flow / ease of integration**: **ReactPHP** — balances performance, low memory overhead, and a robust Promise-based ecosystem.
 - **For modern fiber-based codebase**: **AmpPHP** — best Developer Experience (DX), allows asynchronous code to be written sequentially using PHP Fibers.
 
@@ -91,6 +91,8 @@ docker compose run --rm benchmark php benchmark.php --driver=php85_curl_multi
 |---|---|---|---|
 | `--driver` | `curl_multi`, `optimized_curl_multi`, `reactphp`, `ampphp`, `php85_curl_multi` | all | Run a single driver |
 | `--server` | `go`, `php` | `go` | Backend server type |
+| `--requests` | int | 1000 | Total number of requests |
+| `--concurrency` | int | 20 | Concurrent requests per batch |
 
 ### Fake Domains
 When run inside Docker, each request targets a fake domain to simulate real-world multi-API scenarios:
