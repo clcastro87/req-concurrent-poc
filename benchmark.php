@@ -17,14 +17,24 @@ $serverOption = $options['server'] ?? 'go';
 
 // Auto-detect environment (Docker vs Local)
 $inDocker = file_exists('/.dockerenv');
-$targetHost = '127.0.0.1';
+$port = '8081';
+$serverName = 'Go';
 if ($serverOption === 'go') {
-    $targetHost = $inDocker ? 'go-server:8081' : '127.0.0.1:8081';
+    $port = '8081';
+    $serverName = 'Go';
 } else {
-    $targetHost = $inDocker ? 'php-server:8080' : '127.0.0.1:8080';
+    $port = '8080';
+    $serverName = 'PHP';
 }
 
-$baseUrl = "http://{$targetHost}";
+$targetHost = $inDocker ? ($serverOption === 'go' ? 'go-server' : 'php-server') : '127.0.0.1';
+$baseUrl = "http://{$targetHost}:{$port}";
+
+// Fake domains for simulating multi-API endpoints (Docker only)
+$fakeDomains = [
+    'go' => ['api1.test', 'api2.test', 'api3.test', 'api4.test', 'api5.test'],
+    'php' => ['api1.local', 'api2.local', 'api3.local', 'api4.local', 'api5.local'],
+];
 
 // Delays in milliseconds as specified in README
 $delays = [10, 100, 200, 300, 400, 500, 600, 700, 800, 900];
@@ -36,6 +46,7 @@ if ($driverOption === null) {
     echo "\033[1;36m============================================================\033[0m\n";
     echo "Target Server: \033[1;33m" . strtoupper($serverOption) . " Server\033[0m ({$baseUrl})\n";
     echo "Requests Count: \033[1;32m" . count($delays) . " requests\033[0m with delays (10ms to 900ms)\n";
+    echo "Fake Domains: \033[1;32m" . implode(', ', $fakeDomains[$serverOption]) . "\033[0m\n";
     echo "------------------------------------------------------------\n";
     echo "Running benchmarks in isolated child processes...\n\n";
 
@@ -149,7 +160,13 @@ switch ($driverOption) {
 // Build task group
 $group = $factory->create();
 foreach ($delays as $delay) {
-    $url = $baseUrl . "/?delay=" . $delay;
+    if ($inDocker) {
+        $domainPool = $fakeDomains[$serverOption];
+        $domain = $domainPool[array_rand($domainPool)];
+        $url = "http://{$domain}:{$port}/?delay=" . $delay;
+    } else {
+        $url = "http://{$targetHost}:{$port}/?delay=" . $delay;
+    }
     $config = new SimpleRequestConfig($url);
     $group->add(new SimpleTask($config));
 }

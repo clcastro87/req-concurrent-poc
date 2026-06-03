@@ -20,13 +20,20 @@ class ParallelRequestBench
 {
     private string $baseUrl;
     private array $delays = [10, 100, 200, 300, 400, 500, 600, 700, 800, 900];
+    private array $fakeDomains;
+    private bool $inDocker;
 
     public function init(): void
     {
-        $inDocker = file_exists('/.dockerenv');
+        $this->inDocker = file_exists('/.dockerenv');
         // Default to Go server for benchmarks
-        $targetHost = $inDocker ? 'go-server:8081' : '127.0.0.1:8081';
-        $this->baseUrl = "http://{$targetHost}";
+        $targetHost = $this->inDocker ? 'go-server' : '127.0.0.1';
+        $port = '8081';
+        $this->baseUrl = "http://{$targetHost}:{$port}";
+
+        $this->fakeDomains = [
+            'api1.test', 'api2.test', 'api3.test', 'api4.test', 'api5.test',
+        ];
     }
 
     public function benchCurlMulti(): void
@@ -64,7 +71,12 @@ class ParallelRequestBench
     {
         $group = $factory->create();
         foreach ($this->delays as $delay) {
-            $url = $this->baseUrl . "/?delay=" . $delay;
+            if ($this->inDocker) {
+                $domain = $this->fakeDomains[array_rand($this->fakeDomains)];
+                $url = "http://{$domain}:8081/?delay=" . $delay;
+            } else {
+                $url = $this->baseUrl . "/?delay=" . $delay;
+            }
             $config = new SimpleRequestConfig($url);
             $group->add(new SimpleTask($config));
         }
