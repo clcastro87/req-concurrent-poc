@@ -67,7 +67,9 @@ class ReactPhpTaskGroup implements TaskGroup
                                 $resHeaders
                             ));
                         } else {
-                            $isTimeout = (strpos(strtolower($e->getMessage()), 'timeout') !== false || $e->getCode() === 28);
+                            $isTimeout = str_contains(strtolower($e->getMessage()), 'timed out')
+                                || str_contains(strtolower($e->getMessage()), 'timeout')
+                                || $e->getCode() === 28;
                             $task->setError(new SimpleError(
                                 $e->getMessage(),
                                 $e->getCode(),
