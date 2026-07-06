@@ -25,6 +25,9 @@ class Php85CurlMultiTaskGroup implements TaskGroup
 
         $mh = curl_multi_init();
 
+        curl_multi_setopt($mh, CURLMOPT_MAX_TOTAL_CONNECTIONS, 50);
+        curl_multi_setopt($mh, CURLMOPT_MAX_HOST_CONNECTIONS, 30);
+
         $sh = curl_share_init_persistent([
             CURL_LOCK_DATA_DNS,
             CURL_LOCK_DATA_CONNECT,

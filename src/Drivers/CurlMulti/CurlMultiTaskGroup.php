@@ -24,6 +24,8 @@ class CurlMultiTaskGroup implements TaskGroup
         }
 
         $mh = curl_multi_init();
+        curl_multi_setopt($mh, CURLMOPT_MAX_TOTAL_CONNECTIONS, 50);
+        curl_multi_setopt($mh, CURLMOPT_MAX_HOST_CONNECTIONS, 30);
         $chList = [];
 
         foreach ($this->tasks as $index => $task) {
