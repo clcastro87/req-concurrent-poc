@@ -4,8 +4,7 @@ namespace App\Drivers\Php85CurlMulti;
 
 use App\Interfaces\TaskGroup;
 use App\Interfaces\Task;
-use App\Common\SimpleResponse;
-use App\Common\SimpleError;
+use App\Common\CurlTaskResult;
 
 class Php85CurlMultiTaskGroup implements TaskGroup
 {
@@ -69,9 +68,7 @@ class Php85CurlMultiTaskGroup implements TaskGroup
                 curl_setopt($ch, $optKey, $optVal);
             }
 
-            if ($timeout !== null && !isset($options[CURLOPT_TIMEOUT_MS]) && !isset($options[CURLOPT_TIMEOUT])) {
-                curl_setopt($ch, CURLOPT_TIMEOUT_MS, $timeout);
-            }
+            CurlTaskResult::applyTimeoutOptions($ch, $timeout, $options);
 
             curl_multi_add_handle($mh, $ch);
         }
@@ -89,32 +86,11 @@ class Php85CurlMultiTaskGroup implements TaskGroup
         foreach (curl_multi_get_handles($mh) as $ch) {
             $index = curl_getinfo($ch, CURLINFO_PRIVATE);
             $task = $this->tasks[$index];
-
-            $errno = curl_errno($ch);
-            if ($errno !== CURLE_OK) {
-                $errorMsg = curl_error($ch);
-                $isTimeout = ($errno === CURLE_OPERATION_TIMEOUTED);
-                $task->setError(new SimpleError($errorMsg, $errno, $isTimeout));
-            } else {
-                $responseString = curl_multi_getcontent($ch);
-                $statusCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                $headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-
-                $headerPart = substr($responseString, 0, $headerSize);
-                $bodyPart = substr($responseString, $headerSize);
-
-                $resHeaders = [];
-                $lines = explode("\r\n", trim($headerPart));
-                foreach ($lines as $line) {
-                    if (strpos($line, ':') !== false) {
-                        list($key, $value) = explode(':', $line, 2);
-                        $resHeaders[trim($key)] = trim($value);
-                    }
-                }
-
-                $task->setResponse(new SimpleResponse($statusCode, $bodyPart, $resHeaders));
-            }
-
+            $effectiveTimeout = CurlTaskResult::resolveEffectiveTimeoutMs(
+                $timeout,
+                $task->getRequestConfig()->getOptions()
+            );
+            CurlTaskResult::applyToTask($task, $ch, $effectiveTimeout);
             curl_multi_remove_handle($mh, $ch);
         }
 
